@@ -158,8 +158,6 @@ class SignUpBody(BaseModel):
     name: str
     email: str
     password: str
-    cloudtrace_email: str
-    cloudtrace_password: str
 
 
 class SignInBody(BaseModel):
@@ -337,13 +335,14 @@ def health() -> Dict[str, Any]:
 
 
 @app.post("/api/auth/signup", status_code=201)
+@app.post("/api/auth/signup", status_code=201)
 def api_auth_signup(request: Request, body: SignUpBody, response: Response):
     client_ip = request.client.host if request.client else "127.0.0.1"
-    _check_rate_limit(f"signup:{client_ip}", max_attempts=5, window_secs=60.0)
+    _check_rate_limit(f"signup:{client_ip}", max_attempts=10, window_secs=60.0)
 
-    # Prove CloudTrace ownership by verifying against CloudTrace server
-    ct_info = _verify_cloudtrace_credentials(body.cloudtrace_email, body.cloudtrace_password)
-    cloud_user_id = ct_info.get("cloudUserId")
+    user = register_user(body.name, body.email, body.password)
+    token = create_session_token(user["id"])
+    
     if not cloud_user_id:
         raise HTTPException(status_code=400, detail="Could not bind CloudTrace user ID.")
 
