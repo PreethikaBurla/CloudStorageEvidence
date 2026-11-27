@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: cloudtrace
+    runtime: node
+    rootDir: cloudtrace
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+  - type: web
+    name: veritrace
+    runtime: docker
+    rootDir: veritrace
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: CLOUDDRIVE_HOSTPORT
+        fromService:
+          type: web
+          name: cloudtrace
+          property: hostport
