@@ -1,6 +1,8 @@
 import os
 import time
 import asyncio
+import mimetypes
+from datetime import datetime
 import json
 import threading
 import queue
@@ -335,18 +337,11 @@ def health() -> Dict[str, Any]:
 
 
 @app.post("/api/auth/signup", status_code=201)
-@app.post("/api/auth/signup", status_code=201)
 def api_auth_signup(request: Request, body: SignUpBody, response: Response):
     client_ip = request.client.host if request.client else "127.0.0.1"
     _check_rate_limit(f"signup:{client_ip}", max_attempts=10, window_secs=60.0)
 
     user = register_user(body.name, body.email, body.password)
-    token = create_session_token(user["id"])
-    
-    if not cloud_user_id:
-        raise HTTPException(status_code=400, detail="Could not bind CloudTrace user ID.")
-
-    user = register_user(body.name, body.email, body.password, cloud_user_id=cloud_user_id)
     token = create_session_token(user["id"])
     is_prod = os.environ.get("APP_ENV") == "production"
     response.set_cookie(
@@ -554,16 +549,21 @@ def api_list_retrieved_files(_user: Dict[str, Any] = Depends(require_veritrace_u
 
 
 @app.get("/api/retrieved-files/{backup_id}/download")
-def api_download_retrieved_file(backup_id: str, _user: Dict[str, Any] = Depends(require_veritrace_user)):
+def api_download_retrieved_file(backup_id: str, inline: bool = False, _user: Dict[str, Any] = Depends(require_veritrace_user)):
     rec = get_retrieved_file(backup_id, user_email=_user["email"])
     if not rec or not rec["disk_path"].exists():
         raise HTTPException(status_code=404, detail="Backed-up file not found.")
+    mime = rec.get("mime_type") or ""
+    if not mime or mime == "application/octet-stream":
+        guessed, _ = mimetypes.guess_type(rec["file_name"] or "")
+        mime = guessed or "application/octet-stream"
+    disp = "inline" if inline else "attachment"
     safe_name = urllib.parse.quote(rec["file_name"], safe="")
     return FileResponse(
         path=str(rec["disk_path"]),
-        media_type="application/octet-stream",
+        media_type=mime,
         headers={
-            "Content-Disposition": f'attachment; filename="{rec["file_name"]}"; filename*=UTF-8\'\'{safe_name}',
+            "Content-Disposition": f'{disp}; filename="{rec["file_name"]}"; filename*=UTF-8\'\'{safe_name}',
             "X-Content-Type-Options": "nosniff",
         },
     )
